@@ -1,0 +1,12 @@
+diff --git a/etl-baseline/dbt_project/models/staging/stg_orders.sql b/etl-baseline/dbt_project/models/staging/stg_orders.sql
+index 284a591..7085891 100644
+--- a/etl-baseline/dbt_project/models/staging/stg_orders.sql
++++ b/etl-baseline/dbt_project/models/staging/stg_orders.sql
+@@ -1,6 +1,6 @@
+ select
+     order_id,
+-    customer_id,
++    cust_id as customer_id,
+     order_date::date as order_date,
+     status
+ from {{ source('raw_ecommerce', 'raw_orders') }}
