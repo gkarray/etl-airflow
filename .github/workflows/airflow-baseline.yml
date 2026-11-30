@@ -11,12 +11,17 @@ on:
           - clean
           - sql_bug
           - bad_data
+          - remaining_cases
+          - remaining_replays
+          - python_replay
+          - schema_replay
 
 permissions:
   contents: read
 
 jobs:
   smoke-test:
+    if: contains(fromJSON('["clean","sql_bug","bad_data"]'), inputs.case)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -50,6 +55,57 @@ jobs:
         run: |
           docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
             python /opt/airflow/scripts/verify_bad_data.py
+
+      - name: Show Postgres logs on failure
+        if: failure()
+        run: docker compose logs --no-color postgres
+
+      - name: Remove test containers and database volume
+        if: always()
+        run: docker compose down --volumes
+
+  benchmark-case:
+    if: contains(fromJSON('["remaining_cases","remaining_replays","python_replay","schema_replay"]'), inputs.case)
+    name: Benchmark ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(inputs.case == 'remaining_cases' && '["python_error","schema_change","infra_error","failing_test"]' || inputs.case == 'python_replay' && '["python_error"]' || inputs.case == 'schema_replay' && '["schema_change"]' || '["python_error","schema_change"]') }}
+    defaults:
+      run:
+        working-directory: etl-baseline
+    env:
+      BENCHMARK_CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Inject the original defect and apply the exact candidate patch
+        if: inputs.case != 'remaining_cases'
+        run: |
+          python3 scripts/inject_failure.py "$BENCHMARK_CASE"
+          cd ..
+          patch_path=".github/benchmark-patches/$BENCHMARK_CASE.patch"
+          git apply --check "$patch_path"
+          git apply "$patch_path"
+
+      - name: Start Postgres
+        run: docker compose up -d --wait --wait-timeout 90 postgres
+
+      - name: Verify the incident and Airflow callback
+        if: inputs.case == 'remaining_cases'
+        run: |
+          docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
+            python /opt/airflow/scripts/verify_remaining_cases.py incident "$BENCHMARK_CASE"
+
+      - name: Verify the candidate repair
+        if: inputs.case != 'remaining_cases'
+        run: |
+          docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
+            python /opt/airflow/scripts/verify_remaining_cases.py replay "$BENCHMARK_CASE"
 
       - name: Show Postgres logs on failure
         if: failure()
