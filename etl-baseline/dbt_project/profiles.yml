@@ -1,0 +1,23 @@
+ecommerce_etl:
+  target: dev_local
+  outputs:
+    dev_local:
+      type: postgres
+      host: "{{ env_var('ETL_PG_HOST', 'localhost') }}"
+      port: "{{ env_var('ETL_PG_PORT', '5432') | int }}"
+      user: "{{ env_var('ETL_PG_USER', 'etl') }}"
+      password: "{{ env_var('ETL_PG_PASSWORD', 'etl') }}"
+      dbname: "{{ env_var('ETL_PG_DB', 'warehouse') }}"
+      schema: analytics
+      threads: 4
+
+    dev_cloud:
+      type: postgres
+      host: "{{ env_var('CLOUD_PG_HOST') }}"
+      port: "{{ env_var('CLOUD_PG_PORT', '5432') | int }}"
+      user: "{{ env_var('CLOUD_PG_USER') }}"
+      password: "{{ env_var('CLOUD_PG_PASSWORD') }}"
+      dbname: "{{ env_var('CLOUD_PG_DB') }}"
+      schema: analytics
+      sslmode: require
+      threads: 4
