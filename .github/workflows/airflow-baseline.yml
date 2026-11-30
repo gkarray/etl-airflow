@@ -2,6 +2,14 @@ name: Airflow baseline smoke test
 
 on:
   workflow_dispatch:
+    inputs:
+      case:
+        description: Synthetic case to run
+        type: choice
+        default: clean
+        options:
+          - clean
+          - sql_bug
 
 permissions:
   contents: read
@@ -22,12 +30,19 @@ jobs:
         run: docker compose up -d --wait --wait-timeout 90 postgres
 
       - name: Run the synthetic Airflow DAG
+        if: inputs.case == 'clean'
         run: |
           docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow bash -ec '
             python /opt/airflow/scripts/generate_data.py
             airflow db migrate
             airflow dags test ecommerce_daily_etl 2026-01-02
           '
+
+      - name: Verify the injected SQL failure and Airflow event
+        if: inputs.case == 'sql_bug'
+        run: |
+          docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
+            python /opt/airflow/scripts/verify_sql_failure.py
 
       - name: Show Postgres logs on failure
         if: failure()
