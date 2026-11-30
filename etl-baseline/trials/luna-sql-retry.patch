@@ -1,0 +1,10 @@
+diff --git a/etl-baseline/dbt_project/models/marts/fct_orders.sql b/etl-baseline/dbt_project/models/marts/fct_orders.sql
+index 15a7f69..495f0ed 100644
+--- a/etl-baseline/dbt_project/models/marts/fct_orders.sql
++++ b/etl-baseline/dbt_project/models/marts/fct_orders.sql
+@@ -18,4 +18,4 @@ select
+     coalesce(p.total_amount_usd, 0.0) as total_amount_usd
+ from orders o
+ left join payments p
+-    on o.ordr_id = p.order_id
++    on o.order_id = p.order_id

@@ -1,0 +1,60 @@
+name: Luna SQL remediation replay
+
+on:
+  push:
+    branches:
+      - trial/luna-sql-replay
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: etl-baseline
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Recreate the broken model and apply the candidate patch
+        working-directory: .
+        run: |
+          set -o pipefail
+          python3 etl-baseline/scripts/inject_failure.py sql_bug
+          sha256sum --check <<'CHECKSUMS'
+          082e32fcecd939ab37fa8b18e11aeb85436bf20602f7c3c70fe7df87e56fc94c  etl-baseline/dbt_project/models/marts/fct_orders.sql
+          ceb2a2a31cb0b2f738d705a66823fc6d32eabb80bb6dd2499347076e7d872148  etl-baseline/trials/luna-sql-retry.patch
+          CHECKSUMS
+          git apply --check etl-baseline/trials/luna-sql-retry.patch
+          git apply etl-baseline/trials/luna-sql-retry.patch
+          git diff --exit-code HEAD -- etl-baseline/dbt_project/models/marts/fct_orders.sql
+          echo "Applied the exact candidate patch to the verified broken model."
+
+      - name: Start Postgres
+        run: docker compose up -d --wait --wait-timeout 90 postgres
+
+      - name: Verify the patched Airflow DAG and dbt tests
+        run: |
+          set -o pipefail
+          log_file="$(mktemp)"
+          docker compose run --rm --build --no-deps -T --user "$(id -u):0" -e DBT_USE_COLORS=false airflow bash -ec '
+            python /opt/airflow/scripts/generate_data.py
+            airflow db migrate
+            airflow dags test ecommerce_daily_etl 2026-01-02
+          ' 2>&1 | tee "$log_file"
+          grep -Fq 'PASS=5 WARN=0 ERROR=0 SKIP=0 TOTAL=5' "$log_file"
+          grep -Fq 'PASS=15 WARN=0 ERROR=0 SKIP=0 TOTAL=15' "$log_file"
+          grep -Fq 'state=success' "$log_file"
+          echo "Verified five dbt models, 15 dbt tests, and a successful Airflow DAG."
+
+      - name: Show Postgres logs on failure
+        if: failure()
+        run: docker compose logs --no-color postgres
+
+      - name: Remove test containers and database volume
+        if: always()
+        run: docker compose down --volumes
