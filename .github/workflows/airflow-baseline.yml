@@ -10,6 +10,7 @@ on:
         options:
           - clean
           - sql_bug
+          - bad_data
 
 permissions:
   contents: read
@@ -43,6 +44,12 @@ jobs:
         run: |
           docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
             python /opt/airflow/scripts/verify_sql_failure.py
+
+      - name: Verify bad upstream data and the Airflow event
+        if: inputs.case == 'bad_data'
+        run: |
+          docker compose run --rm --build --no-deps -T --user "$(id -u):0" airflow \
+            python /opt/airflow/scripts/verify_bad_data.py
 
       - name: Show Postgres logs on failure
         if: failure()
